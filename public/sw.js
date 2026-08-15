@@ -1,4 +1,4 @@
-const CACHE_NAME = 'iyan-os-v3';
+const CACHE_NAME = 'iyan-os-v4';
 const CORE = [
   '/',
   '/manifest.webmanifest',

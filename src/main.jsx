@@ -2,9 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Activity,
+  ArrowLeft,
+  ArrowRight,
   Award,
   BatteryFull,
   Bell,
+  CalendarDays,
   CheckCircle2,
   ChevronRight,
   Command,
@@ -21,6 +24,7 @@ import {
   HardDrive,
   Headphones,
   Images,
+  LayoutGrid,
   LockKeyhole,
   Maximize2,
   MemoryStick,
@@ -67,7 +71,29 @@ const APP_META = {
 };
 
 const DESKTOP_APPS = ['who', 'profile', 'terminal', 'memories', 'social', 'system', 'game', 'music', 'youtube'];
+const PINNED_APPS = ['profile', 'terminal', 'memories', 'social'];
 const BIRTH_DATE = { year: 2005, month: 2, day: 27 };
+
+function usePersistentState(key, initialValue) {
+  const [value, setValue] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem(key);
+      return saved === null ? initialValue : JSON.parse(saved);
+    } catch {
+      return initialValue;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // The desktop still works when storage is unavailable.
+    }
+  }, [key, value]);
+
+  return [value, setValue];
+}
 
 function getAge(today = new Date()) {
   let age = today.getFullYear() - BIRTH_DATE.year;
@@ -140,7 +166,7 @@ function BootScreen({ onComplete }) {
           <p><span>04</span> Initializing personal desktop...</p>
         </div>
         <div className="boot-progress" aria-label={`Loading ${progress}%`}><div style={{ width: `${progress}%` }} /></div>
-        <div className="boot-meta"><span>BUILD 2005.02</span><span>{String(progress).padStart(3, '0')}%</span></div>
+        <div className="boot-meta"><span>BUILD 2005.03</span><span>{String(progress).padStart(3, '0')}%</span></div>
         <button className="skip-boot" onClick={onComplete}>SKIP INTRO</button>
       </div>
     </main>
@@ -198,7 +224,7 @@ function AppWindow({ appId, active, maximized, zIndex, onFocus, onClose, onMinim
         </div>
       </header>
       <div className="window-content">{children}</div>
-      <footer className="window-status"><span><i className="status-light" /> SYSTEM ONLINE</span><span>IYAN.OS 2.0</span></footer>
+      <footer className="window-status"><span><i className="status-light" /> SYSTEM ONLINE</span><span>IYAN.OS 2.1</span></footer>
     </section>
   );
 }
@@ -220,7 +246,7 @@ function ProfileApp({ openApp }) {
         <div className="system-facts">
           <div><span>STATUS</span><strong>ONLINE</strong></div>
           <div><span>MODE</span><strong>CHILL</strong></div>
-          <div><span>BUILD</span><strong>2005.02</strong></div>
+          <div><span>BUILD</span><strong>2005.03</strong></div>
         </div>
         <button className="folder-button" onClick={() => openApp('who')}>
           <FolderOpen size={18} /><span><strong>WHO_IS_IYAN</strong><small>Open personal file</small></span><ChevronRight size={16} />
@@ -347,7 +373,22 @@ function YouTubeApp() {
 }
 
 function MemoriesApp() {
-  const [selected, setSelected] = useState(null);
+  const [selectedIndex, setSelectedIndex] = useState(null);
+  const selected = selectedIndex === null ? null : MEMORY_ITEMS[selectedIndex];
+  const showPrevious = () => setSelectedIndex(index => (index - 1 + MEMORY_ITEMS.length) % MEMORY_ITEMS.length);
+  const showNext = () => setSelectedIndex(index => (index + 1) % MEMORY_ITEMS.length);
+
+  useEffect(() => {
+    if (selectedIndex === null) return undefined;
+    const handleKey = event => {
+      if (event.key === 'Escape') setSelectedIndex(null);
+      if (event.key === 'ArrowLeft') showPrevious();
+      if (event.key === 'ArrowRight') showNext();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [selectedIndex]);
+
   return (
     <div className="memories-app">
       <header className="memories-heading">
@@ -356,7 +397,7 @@ function MemoriesApp() {
       </header>
       <div className="memory-grid">
         {MEMORY_ITEMS.map((item, index) => (
-          <button className="memory-card" key={item.src} onClick={() => setSelected({ ...item, index })}>
+          <button className="memory-card" key={item.src} onClick={() => setSelectedIndex(index)}>
             <img src={item.src} alt={item.title} loading="lazy" />
             <span className="memory-overlay"><small>FRAME {String(index + 1).padStart(2, '0')}</small><strong>{item.title}</strong></span>
           </button>
@@ -364,9 +405,11 @@ function MemoriesApp() {
       </div>
       {selected && (
         <div className="memory-viewer" role="dialog" aria-modal="true" aria-label={selected.title}>
-          <button className="memory-close" onClick={() => setSelected(null)} aria-label="Close memory"><X size={18} /></button>
+          <button className="memory-close" onClick={() => setSelectedIndex(null)} aria-label="Close memory"><X size={18} /></button>
+          <button className="memory-nav memory-previous" onClick={showPrevious} aria-label="Previous memory"><ArrowLeft size={18} /></button>
           <img src={selected.src} alt={selected.title} />
-          <div><span>FRAME {String(selected.index + 1).padStart(2, '0')} / 08</span><h3>{selected.title}</h3><p>{selected.note}</p></div>
+          <div className="memory-caption"><span>FRAME {String(selectedIndex + 1).padStart(2, '0')} / 08</span><h3>{selected.title}</h3><p>{selected.note}</p><small>Use arrow keys to explore.</small></div>
+          <button className="memory-nav memory-next" onClick={showNext} aria-label="Next memory"><ArrowRight size={18} /></button>
         </div>
       )}
     </div>
@@ -416,9 +459,9 @@ function SocialApp({ notify }) {
   );
 }
 
-function TerminalApp({ openApp, findSecret, setSound, soundEnabled }) {
+function TerminalApp({ openApp, findSecret, setSound, soundEnabled, setTheme }) {
   const [history, setHistory] = useState([
-    { type: 'system', text: 'IYAN.OS Terminal v2.0 — secure local session' },
+    { type: 'system', text: 'IYAN.OS Terminal v2.1 — secure local session' },
     { type: 'system', text: 'Type “help” to list available commands.' },
   ]);
   const [input, setInput] = useState('');
@@ -449,16 +492,32 @@ function TerminalApp({ openApp, findSecret, setSound, soundEnabled }) {
 
     switch (base) {
       case 'help':
-        output(['AVAILABLE COMMANDS', 'about · games · music · youtube · memories', 'socials · system · settings · secret', 'whoami · neofetch · date · sound on|off · clear']);
+        output(['AVAILABLE COMMANDS', 'about · games · music · youtube · memories', 'socials · system · settings · secret · contact', 'whoami · birthday · neofetch · date · ls · pwd', 'theme default|deep|mono · sound on|off · clear']);
         break;
       case 'whoami':
         output(['iyan', `Born 27 March 2005 · ${getAge()} years old · gamer by hobby · currently online`]);
         break;
+      case 'birthday':
+        output([`27 March 2005 · ${getAge()} years old`, 'Age is calculated automatically by IYAN.OS.']);
+        break;
+      case 'contact':
+        output(['GitHub: @iyannsysu', 'Instagram: @satriyan2700', 'TikTok: @satriyan2777', 'Discord: riyannn27', 'YouTube: @iyan2727', 'Run “socials” to open every verified link.']);
+        break;
+      case 'ls':
+        output(['profile/  memories/  socials.net  playground.exe', 'music.player  youtube.list  system.info  secret.locked']);
+        break;
+      case 'pwd':
+        output(['/home/iyan']);
+        break;
       case 'neofetch':
-        output(['IYAN.OS 2.0 / BUILD 2005.02', 'Host: iyan-os.vercel.app', 'Shell: iyan-terminal', 'Theme: Cyan Violet / Dark', 'Packages: 11 interactive apps', 'Status: CHILL']);
+        output(['IYAN.OS 2.1 / BUILD 2005.03', 'Host: iyan-os.vercel.app', 'Shell: iyan-terminal', 'Theme: Cyan Violet / Dark', 'Packages: 11 interactive apps', 'Status: CHILL']);
         break;
       case 'date':
         output([new Intl.DateTimeFormat('id-ID', { dateStyle: 'full', timeStyle: 'medium' }).format(new Date())]);
+        break;
+      case 'theme':
+        if (['default', 'deep', 'mono'].includes(args[0])) { setTheme(args[0]); output([`Wallpaper theme changed to ${args[0]}.`]); }
+        else output(['Usage: theme default|deep|mono']);
         break;
       case 'sound':
         if (args[0] === 'on') { setSound(true); output(['System sound enabled.']); }
@@ -502,7 +561,7 @@ function SystemInfoApp({ achievements, uptime, installApp, canInstall }) {
   const completed = achievements.length;
   return (
     <div className="system-info-app">
-      <header className="system-info-heading"><div><span className="section-index">07 / SYSTEM INFO</span><h2>IYAN.OS 2.0</h2><p>Personal system diagnostics and achievements.</p></div><Cpu size={27} /></header>
+      <header className="system-info-heading"><div><span className="section-index">07 / SYSTEM INFO</span><h2>IYAN.OS 2.1</h2><p>Personal system diagnostics and achievements.</p></div><Cpu size={27} /></header>
       <div className="system-metrics">
         <div><MemoryStick size={18} /><span>MEMORY</span><strong>08 visual files</strong></div>
         <div><HardDrive size={18} /><span>STORAGE</span><strong>Local & private</strong></div>
@@ -510,9 +569,11 @@ function SystemInfoApp({ achievements, uptime, installApp, canInstall }) {
         <div><Activity size={18} /><span>UPTIME</span><strong>{uptime}</strong></div>
       </div>
       <div className="achievement-section">
-        <div className="achievement-heading"><Trophy size={17} /><span>ACHIEVEMENTS</span><strong>{completed} / 3</strong></div>
+        <div className="achievement-heading"><Trophy size={17} /><span>ACHIEVEMENTS</span><strong>{completed} / 5</strong></div>
         <div className="achievement-list">
           <div className="achievement complete"><CheckCircle2 size={17} /><span><strong>First Boot</strong><small>Start IYAN.OS for the first time.</small></span></div>
+          <div className={`achievement ${achievements.includes('terminal') ? 'complete' : ''}`}><Command size={17} /><span><strong>Terminal Pilot</strong><small>Open the command interface.</small></span></div>
+          <div className={`achievement ${achievements.includes('memories') ? 'complete' : ''}`}><Images size={17} /><span><strong>Memory Lane</strong><small>Browse the visual archive.</small></span></div>
           <div className={`achievement ${achievements.includes('curious') ? 'complete' : ''}`}><Search size={17} /><span><strong>Curious Mind</strong><small>Find the restricted personal file.</small></span></div>
           <div className={`achievement ${achievements.includes('collector') ? 'complete' : ''}`}><Sparkles size={17} /><span><strong>Artifact Collector</strong><small>Collect the secret system artifact.</small></span></div>
         </div>
@@ -527,7 +588,7 @@ function SecretApp({ artifact, onCollect }) {
     <div className={`secret-app ${artifact ? 'artifact-collected' : ''}`}>
       <div className="secret-grid" aria-hidden="true" />
       <div className="secret-unlocked">
-        <div className="secret-icon"><Award size={34} /></div><span>ACHIEVEMENT 002</span><h2>YOU FOUND<br />THE REAL IYAN.</h2>
+        <div className="secret-icon"><Award size={34} /></div><span>ACHIEVEMENT 004</span><h2>YOU FOUND<br />THE REAL IYAN.</h2>
         <p>You’re not supposed to be here. Since you are:</p><blockquote>Stay curious. Stay weird. Don’t take the rank too seriously.</blockquote>
         <div className="secret-code"><TerminalSquare size={15} /><code>iyan://core/personality/unlocked</code></div>
         <button className="collect-button" onClick={onCollect} disabled={artifact}><Sparkles size={16} /> {artifact ? 'ARTIFACT COLLECTED' : 'COLLECT SECRET ARTIFACT'}</button>
@@ -547,7 +608,7 @@ function SettingsApp({ wallpaperMode, setWallpaperMode, soundEnabled, toggleSoun
       <div className="settings-heading"><Settings size={22} /><div><h2>System preferences</h2><p>Make the desktop feel more like yours.</p></div></div>
       <div className="setting-row">
         <div><MonitorDot size={18} /><span><strong>Wallpaper filter</strong><small>Change the treatment of the original IYAN.OS wallpaper.</small></span></div>
-        <div className="segmented-control" role="group" aria-label="Wallpaper filter">{['default', 'deep', 'mono'].map(mode => <button key={mode} className={wallpaperMode === mode ? 'selected' : ''} onClick={() => setWallpaperMode(mode)}>{mode}</button>)}</div>
+        <div className="segmented-control" role="group" aria-label="Wallpaper filter">{['default', 'deep', 'mono'].map(mode => <button key={mode} className={wallpaperMode === mode ? 'selected' : ''} aria-pressed={wallpaperMode === mode} onClick={() => setWallpaperMode(mode)}>{mode}</button>)}</div>
       </div>
       <div className="setting-row compact-setting">
         <div>{soundEnabled ? <Volume1 size={18} /> : <VolumeX size={18} />}<span><strong>Interface sound</strong><small>Boot tones and interface feedback. Off by default.</small></span></div>
@@ -557,7 +618,7 @@ function SettingsApp({ wallpaperMode, setWallpaperMode, soundEnabled, toggleSoun
         <div><ShieldCheck size={18} /><span><strong>Privacy mode</strong><small>No trackers. No analytics. Just IYAN.OS.</small></span></div><span className="setting-value">ON</span>
       </div>
       <button className="settings-install" onClick={installApp}><Smartphone size={18} /><span><strong>{canInstall ? 'Install web app' : 'Install on device'}</strong><small>Add IYAN.OS to your home screen.</small></span><Download size={15} /></button>
-      <div className="system-about"><Cpu size={20} /><div><span>IYAN.OS</span><strong>Version 2.0 · Build 2005.02</strong><small>Interactive profile · Offline-ready PWA.</small></div></div>
+      <div className="system-about"><Cpu size={20} /><div><span>IYAN.OS</span><strong>Version 2.1 · Build 2005.03</strong><small>Interactive profile · Offline-ready PWA.</small></div></div>
       <p className="wallpaper-credit">Original wallpaper and app icon created specifically for IYAN.OS.</p>
     </div>
   );
@@ -597,14 +658,127 @@ function NotificationStack({ notifications, dismiss }) {
   );
 }
 
-function PowerMenu({ onClose, onReboot, openSettings }) {
+function CommandPalette({ openApp, onClose, wallpaperMode, setWallpaperMode, soundEnabled, toggleSound, onLock }) {
+  const [query, setQuery] = useState('');
+  const inputRef = useRef(null);
+  const paletteRef = useRef(null);
+  const closeRef = useRef(onClose);
+  const modes = ['default', 'deep', 'mono'];
+  const nextMode = modes[(modes.indexOf(wallpaperMode) + 1) % modes.length];
+  const appItems = [...DESKTOP_APPS, 'settings'].map(appId => ({
+    id: appId,
+    title: APP_META[appId].shortTitle,
+    description: APP_META[appId].subtitle,
+    icon: APP_META[appId].icon,
+    run: () => openApp(appId),
+  }));
+  const actionItems = [
+    { id: 'sound', title: soundEnabled ? 'Mute interface sound' : 'Enable interface sound', description: 'Toggle optional audio feedback', icon: soundEnabled ? Volume2 : VolumeX, run: toggleSound },
+    { id: 'theme', title: `Switch to ${nextMode} wallpaper`, description: `Current visual mode: ${wallpaperMode}`, icon: MonitorDot, run: () => setWallpaperMode(nextMode) },
+    { id: 'lock', title: 'Lock desktop', description: 'Protect the current IYAN.OS session', icon: LockKeyhole, run: onLock },
+  ];
+  const normalizedQuery = query.trim().toLowerCase();
+  const results = [...appItems, ...actionItems].filter(item => `${item.title} ${item.description}`.toLowerCase().includes(normalizedQuery));
+
+  useEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+    const closeOnEscape = event => event.key === 'Escape' && closeRef.current();
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, []);
+
+  function trapFocus(event) {
+    if (event.key !== 'Tab') return;
+    const focusable = [...paletteRef.current.querySelectorAll('input, button:not(:disabled)')];
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  }
+
+  function run(item) {
+    item.run();
+    onClose();
+  }
+
+  return (
+    <div className="command-backdrop" onPointerDown={event => event.target === event.currentTarget && onClose()}>
+      <section ref={paletteRef} className="command-palette" role="dialog" aria-modal="true" aria-label="IYAN.OS command center" onKeyDown={trapFocus}>
+        <header className="command-search"><Search size={19} /><input ref={inputRef} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => event.key === 'Enter' && results[0] && run(results[0])} placeholder="Search apps and system actions..." aria-label="Search apps and actions" /><kbd>ESC</kbd></header>
+        <div className="command-results">
+          <span className="command-label">{normalizedQuery ? `${results.length} RESULTS` : 'APPS & QUICK ACTIONS'}</span>
+          {results.map(item => {
+            const Icon = item.icon;
+            return <button key={item.id} onClick={() => run(item)}><span className="command-result-icon"><Icon size={18} /></span><span><strong>{item.title}</strong><small>{item.description}</small></span><ChevronRight size={15} /></button>;
+          })}
+          {!results.length && <div className="command-empty"><Search size={22} /><strong>No command found</strong><small>Try “terminal”, “memories”, or “settings”.</small></div>}
+        </div>
+        <footer><span><kbd>↵</kbd> Open first result</span><span><kbd>Ctrl</kbd> <kbd>K</kbd> Toggle command center</span></footer>
+      </section>
+    </div>
+  );
+}
+
+function QuickPanel({ time, soundEnabled, toggleSound, wallpaperMode, setWallpaperMode, openApp, onClose }) {
+  const modes = ['default', 'deep', 'mono'];
+  const nextMode = modes[(modes.indexOf(wallpaperMode) + 1) % modes.length];
+  const fullDate = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(time);
+  const fullTime = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(time).replaceAll('.', ':');
+
+  return (
+    <aside className="quick-panel" aria-label="Quick settings">
+      <header><CalendarDays size={19} /><div><strong>{fullTime}</strong><small>{fullDate}</small></div><button onClick={onClose} aria-label="Close quick settings"><X size={14} /></button></header>
+      <div className="quick-status"><span><i /> SYSTEM ONLINE</span><span>PRIVATE SESSION</span></div>
+      <div className="quick-actions">
+        <button className={soundEnabled ? 'enabled' : ''} aria-pressed={soundEnabled} onClick={toggleSound}>{soundEnabled ? <Volume2 size={19} /> : <VolumeX size={19} />}<span>Sound</span><small>{soundEnabled ? 'On' : 'Off'}</small></button>
+        <button onClick={() => setWallpaperMode(nextMode)}><MonitorDot size={19} /><span>Visual</span><small>{wallpaperMode}</small></button>
+        <button onClick={() => { openApp('terminal'); onClose(); }}><Terminal size={19} /><span>Terminal</span><small>Open</small></button>
+        <button onClick={() => { openApp('settings'); onClose(); }}><Settings size={19} /><span>Settings</span><small>Open</small></button>
+      </div>
+    </aside>
+  );
+}
+
+function LockScreen({ time, onUnlock }) {
+  const date = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(time);
+  const clock = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }).format(time).replace('.', ':');
+  const unlockRef = useRef(onUnlock);
+  const unlockButtonRef = useRef(null);
+
+  useEffect(() => {
+    unlockRef.current = onUnlock;
+  }, [onUnlock]);
+
+  useEffect(() => {
+    unlockButtonRef.current?.focus();
+    const unlockWithKeyboard = event => ['Enter', ' '].includes(event.key) && unlockRef.current();
+    window.addEventListener('keydown', unlockWithKeyboard);
+    return () => window.removeEventListener('keydown', unlockWithKeyboard);
+  }, []);
+
+  return (
+    <section className="lock-screen" role="dialog" aria-modal="true" aria-label="IYAN.OS locked" onKeyDown={event => { if (event.key === 'Tab') { event.preventDefault(); unlockButtonRef.current?.focus(); } }}>
+      <div className="lock-noise" />
+      <div className="lock-clock"><strong>{clock}</strong><span>{date}</span></div>
+      <div className="lock-user"><img src="/avatar.webp" alt="Iyan" /><span><i /> LOCAL USER</span><h2>Iyan</h2><p>Session protected · IYAN.OS 2.1</p><button ref={unlockButtonRef} onClick={onUnlock}><LockKeyhole size={16} /> UNLOCK DESKTOP</button><small>Press Enter or Space to continue</small></div>
+      <div className="lock-status"><Wifi size={15} /><BatteryFull size={16} /><span>100%</span></div>
+    </section>
+  );
+}
+
+function PowerMenu({ onClose, onReboot, openSettings, onLock }) {
   return (
     <div className="power-menu">
       <div className="power-user"><img src="/avatar.webp" alt="" /><div><strong>Iyan</strong><small>Local user · Online</small></div></div>
       <button onClick={() => { openSettings(); onClose(); }}><Settings size={17} /><span>System settings</span></button>
       <button onClick={onReboot}><RotateCcw size={17} /><span>Restart IYAN.OS</span></button>
-      <button onClick={onClose}><LockKeyhole size={17} /><span>Lock desktop</span></button>
-      <div className="power-build">IYAN.OS · BUILD 2005.02</div>
+      <button onClick={onLock}><LockKeyhole size={17} /><span>Lock desktop</span></button>
+      <div className="power-build">IYAN.OS · BUILD 2005.03</div>
     </div>
   );
 }
@@ -616,12 +790,15 @@ function Desktop({ onReboot, installPrompt, setInstallPrompt }) {
   const [activeApp, setActiveApp] = useState('profile');
   const [time, setTime] = useState(new Date());
   const [powerOpen, setPowerOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [locked, setLocked] = useState(false);
   const [searchingSecret, setSearchingSecret] = useState(false);
-  const [artifact, setArtifact] = useState(false);
-  const [wallpaperMode, setWallpaperMode] = useState('default');
-  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [artifact, setArtifact] = usePersistentState('iyan-os:artifact', false);
+  const [wallpaperMode, setWallpaperMode] = usePersistentState('iyan-os:wallpaper', 'default');
+  const [soundEnabled, setSoundEnabled] = usePersistentState('iyan-os:sound', false);
   const [notifications, setNotifications] = useState([]);
-  const [achievements, setAchievements] = useState(['boot']);
+  const [achievements, setAchievements] = usePersistentState('iyan-os:achievements', ['boot']);
   const startedAt = useRef(Date.now());
 
   function notify(title, message, kind = 'info') {
@@ -632,9 +809,33 @@ function Desktop({ onReboot, installPrompt, setInstallPrompt }) {
 
   useEffect(() => {
     const timer = window.setInterval(() => setTime(new Date()), 1000);
-    const welcome = window.setTimeout(() => notify('Welcome back, Iyan.', 'Personal system is ready.'), 650);
+    const welcome = window.setTimeout(() => notify('Welcome back, Iyan.', 'Personal system is ready. Press Ctrl + K to launch anything.'), 650);
     return () => { window.clearInterval(timer); window.clearTimeout(welcome); };
   }, []);
+
+  useEffect(() => {
+    const handleShortcut = event => {
+      if (!locked && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCommandOpen(current => !current);
+        setPowerOpen(false);
+        setQuickOpen(false);
+      }
+      if (event.key === 'Escape') {
+        setPowerOpen(false);
+        setQuickOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, [locked]);
+
+  function unlockAchievement(id, title, message) {
+    if (achievements.includes(id)) return;
+    setAchievements(current => [...new Set([...current, id])]);
+    notify(title, message, 'achievement');
+    if (soundEnabled) systemSound('success');
+  }
 
   function openApp(appId) {
     if (soundEnabled) systemSound('click');
@@ -642,6 +843,10 @@ function Desktop({ onReboot, installPrompt, setInstallPrompt }) {
     setMinimized(current => current.filter(id => id !== appId));
     setActiveApp(appId);
     setPowerOpen(false);
+    setQuickOpen(false);
+    setCommandOpen(false);
+    if (appId === 'terminal') unlockAchievement('terminal', 'Terminal Pilot', 'Command interface initialized.');
+    if (appId === 'memories') unlockAchievement('memories', 'Memory Lane', 'The visual archive is now open.');
   }
 
   function closeApp(appId) {
@@ -655,11 +860,21 @@ function Desktop({ onReboot, installPrompt, setInstallPrompt }) {
     setOpenApps(current => [...current.filter(id => id !== appId), appId]);
     setActiveApp(appId);
     setPowerOpen(false);
+    setQuickOpen(false);
+    setCommandOpen(false);
   }
 
   function minimizeApp(appId) {
     setMinimized(current => [...new Set([...current, appId])]);
     setActiveApp(null);
+  }
+
+  function activateTaskbarApp(appId) {
+    const isOpen = openApps.includes(appId);
+    const isMinimized = minimized.includes(appId);
+    if (!isOpen || isMinimized) openApp(appId);
+    else if (activeApp === appId) minimizeApp(appId);
+    else focusApp(appId);
   }
 
   function toggleMaximize(appId) {
@@ -681,21 +896,20 @@ function Desktop({ onReboot, installPrompt, setInstallPrompt }) {
 
   function completeSecretSearch() {
     setSearchingSecret(false);
-    if (!achievements.includes('curious')) {
-      setAchievements(current => [...current, 'curious']);
-      notify('Curious Mind', 'You found the restricted personal file.', 'achievement');
-      if (soundEnabled) systemSound('success');
-    }
+    unlockAchievement('curious', 'Curious Mind', 'You found the restricted personal file.');
     openApp('secret');
   }
 
   function collectArtifact() {
     setArtifact(true);
-    if (!achievements.includes('collector')) {
-      setAchievements(current => [...current, 'collector']);
-      notify('Artifact Collector', 'Secret system artifact collected.', 'achievement');
-      if (soundEnabled) systemSound('success');
-    }
+    unlockAchievement('collector', 'Artifact Collector', 'Secret system artifact collected.');
+  }
+
+  function lockDesktop() {
+    setPowerOpen(false);
+    setQuickOpen(false);
+    setCommandOpen(false);
+    setLocked(true);
   }
 
   async function installApp() {
@@ -719,7 +933,7 @@ function Desktop({ onReboot, installPrompt, setInstallPrompt }) {
       case 'youtube': return <YouTubeApp />;
       case 'memories': return <MemoriesApp />;
       case 'social': return <SocialApp notify={notify} />;
-      case 'terminal': return <TerminalApp openApp={openApp} findSecret={beginSecretSearch} setSound={toggleSound} soundEnabled={soundEnabled} />;
+      case 'terminal': return <TerminalApp openApp={openApp} findSecret={beginSecretSearch} setSound={toggleSound} soundEnabled={soundEnabled} setTheme={setWallpaperMode} />;
       case 'system': return <SystemInfoApp achievements={achievements} uptime={uptime} installApp={installApp} canInstall={Boolean(installPrompt)} />;
       case 'secret': return <SecretApp artifact={artifact} onCollect={collectArtifact} />;
       case 'settings': return <SettingsApp wallpaperMode={wallpaperMode} setWallpaperMode={setWallpaperMode} soundEnabled={soundEnabled} toggleSound={() => toggleSound()} installApp={installApp} canInstall={Boolean(installPrompt)} />;
@@ -734,8 +948,8 @@ function Desktop({ onReboot, installPrompt, setInstallPrompt }) {
     <main className={`desktop wallpaper-${wallpaperMode} ${artifact ? 'artifact-mode' : ''}`}>
       <div className="wallpaper" /><div className="wallpaper-grid" />
       <header className="top-panel">
-        <button className="os-wordmark" onClick={() => setPowerOpen(value => !value)} aria-label="Open system menu"><img src="/favicon.png" alt="" /> IYAN.OS</button>
-        <div className="panel-center"><span>PERSONAL DESKTOP</span><i /> <strong>SESSION ACTIVE</strong></div>
+        <button className="os-wordmark" onClick={() => { setPowerOpen(value => !value); setQuickOpen(false); setCommandOpen(false); }} aria-label="Open system menu" aria-expanded={powerOpen}><img src="/favicon.png" alt="" /> IYAN.OS</button>
+        <button className="panel-center" onClick={() => { setCommandOpen(true); setPowerOpen(false); setQuickOpen(false); }} aria-label="Open command center" aria-haspopup="dialog" aria-expanded={commandOpen}><Search size={12} /><span>SEARCH IYAN.OS</span><i /> <strong>CTRL + K</strong></button>
         <div className="system-tray">
           <Wifi size={14} />
           <button className="tray-sound" onClick={() => toggleSound()} aria-label={soundEnabled ? 'Mute sound' : 'Enable sound'}>{soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}</button>
@@ -756,26 +970,40 @@ function Desktop({ onReboot, installPrompt, setInstallPrompt }) {
         ))}
       </section>
 
-      {powerOpen && <PowerMenu onClose={() => setPowerOpen(false)} onReboot={onReboot} openSettings={() => openApp('settings')} />}
+      {powerOpen && <PowerMenu onClose={() => setPowerOpen(false)} onReboot={onReboot} openSettings={() => openApp('settings')} onLock={lockDesktop} />}
+      {quickOpen && <QuickPanel time={time} soundEnabled={soundEnabled} toggleSound={() => toggleSound()} wallpaperMode={wallpaperMode} setWallpaperMode={setWallpaperMode} openApp={openApp} onClose={() => setQuickOpen(false)} />}
+      {commandOpen && <CommandPalette openApp={openApp} onClose={() => setCommandOpen(false)} wallpaperMode={wallpaperMode} setWallpaperMode={setWallpaperMode} soundEnabled={soundEnabled} toggleSound={() => toggleSound()} onLock={lockDesktop} />}
       {searchingSecret && <SecretScanner onComplete={completeSecretSearch} />}
       <NotificationStack notifications={notifications} dismiss={id => setNotifications(current => current.filter(item => item.id !== id))} />
 
       <nav className="taskbar" aria-label="Taskbar">
-        <button className={`start-button ${powerOpen ? 'active' : ''}`} onClick={() => setPowerOpen(value => !value)} aria-label="System menu"><Power size={17} /></button>
+        <button className={`start-button ${powerOpen ? 'active' : ''}`} onClick={() => { setPowerOpen(value => !value); setQuickOpen(false); setCommandOpen(false); }} aria-label="System menu" aria-expanded={powerOpen}><Power size={17} /></button>
         <div className="taskbar-rule" />
-        <div className="task-apps">
-          {openApps.map(appId => {
+        <div className="task-apps pinned-apps" aria-label="Pinned applications">
+          {PINNED_APPS.map(appId => {
             const app = APP_META[appId];
             const Icon = app.icon;
             const isMinimized = minimized.includes(appId);
-            return <button key={appId} className={`${activeApp === appId && !isMinimized ? 'active' : ''} ${isMinimized ? 'minimized' : ''}`} onClick={() => isMinimized ? openApp(appId) : focusApp(appId)} aria-label={`${app.shortTitle}${isMinimized ? ' minimized' : ''}`}><Icon size={17} /><span>{app.shortTitle}</span></button>;
+            const isActive = activeApp === appId && !isMinimized;
+            return <button key={appId} className={`${isActive ? 'active' : ''} ${isMinimized ? 'minimized' : ''}`} onClick={() => activateTaskbarApp(appId)} title={app.shortTitle} aria-label={isActive ? `Minimize ${app.shortTitle}` : `Open ${app.shortTitle}`}><Icon size={17} /><span>{app.shortTitle}</span></button>;
+          })}
+        </div>
+        <div className="taskbar-rule running-rule" />
+        <div className="task-apps running-apps" aria-label="Running applications">
+          {openApps.filter(appId => !PINNED_APPS.includes(appId)).map(appId => {
+            const app = APP_META[appId];
+            const Icon = app.icon;
+            const isMinimized = minimized.includes(appId);
+            const isActive = activeApp === appId && !isMinimized;
+            return <button key={appId} className={`${isActive ? 'active' : ''} ${isMinimized ? 'minimized' : ''}`} onClick={() => activateTaskbarApp(appId)} aria-label={isActive ? `Minimize ${app.shortTitle}` : `Open ${app.shortTitle}`}><Icon size={17} /><span>{app.shortTitle}</span></button>;
           })}
         </div>
         <div className="taskbar-spacer" />
-        <button className="task-settings" onClick={() => openApp('terminal')} aria-label="Open terminal"><Command size={16} /></button>
-        <button className="task-settings" onClick={() => openApp('settings')} aria-label="Open settings"><Settings size={16} /></button>
-        <div className="task-clock"><span>{timeLabel}</span><small>{dateLabel}</small></div>
+        <button className={`task-settings ${commandOpen ? 'active' : ''}`} onClick={() => { setCommandOpen(value => !value); setPowerOpen(false); setQuickOpen(false); }} aria-label="Open command center" aria-haspopup="dialog" aria-expanded={commandOpen}><LayoutGrid size={16} /></button>
+        <button className="task-settings app-settings-button" onClick={() => openApp('settings')} aria-label="Open settings"><Settings size={16} /></button>
+        <button className={`task-clock ${quickOpen ? 'active' : ''}`} onClick={() => { setQuickOpen(value => !value); setPowerOpen(false); setCommandOpen(false); }} aria-label="Open quick settings" aria-expanded={quickOpen}><span>{timeLabel}</span><small>{dateLabel}</small></button>
       </nav>
+      {locked && <LockScreen time={time} onUnlock={() => setLocked(false)} />}
     </main>
   );
 }
